@@ -17,13 +17,13 @@ Personal workout trackers often couple user authentication, workout persistence,
 - **Zero-Trust API Gateway & Downstream Verification:** Spring Cloud Gateway strips untrusted `X-User-ID` and `X-Internal-Service-Token` headers, validates JWT signature/issuer/audience/subject, triggers just-in-time profile sync into `userservice`, propagates `X-Correlation-ID`, and forwards Bearer tokens so `userservice`, `activityservice`, and `aiservice` independently enforce resource ownership (`jwt.sub == resource.userId`).
 - **Asynchronous Kafka Event Pipeline:** Persisting a workout in `activityservice` (`fitnessMicroDB`) immediately emits a versioned `ActivityCreatedEvent` (keyed by `userId`, `JacksonJsonSerializer`) to Apache Kafka (`activity-events`), keeping workout tracking isolated from AI latency.
 - **Resilient AI Coaching Integration:** `aiservice` enforces idempotency via a unique MongoDB index on `recommendations.activityId`, calls Google Gemini (`gemini-3-flash-preview` via `WebClient` with JSON schema output, non-medical coaching guardrails, `30s` timeout, `4096` max output tokens), retries transient errors with `DefaultErrorHandler`, routes exhausted failures to `activity-events.DLT`, and exposes `POST /api/activities/{activityId}/retry-ai` for user-initiated recovery.
-- **Full Recommendation Lifecycle UX:** React dashboard computes real workout totals (`Total Workouts`, `Active Time`, `Energy Burned`, `Avg Duration`), displays `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, and `QUEUE_FAILED` states, auto-polls pending recommendations, handles legacy documents without a `status` field, and provides a `/profile` view backed by `GET /api/users/me`.
-- **Containerized Dev Stack:** 11-container non-root Docker Compose dev stack (`postgres`, `mongo`, `kafka` KRaft, `keycloak`, `eureka`, `configserver`, `userservice`, `activityservice`, `aiservice`, `gateway`, `frontend` Nginx) verified end-to-end.
+- **Full Recommendation Lifecycle UX & Kinetic Telemetry UI:** Split-screen PKCE landing page ([LandingPage.jsx](fitness-app-frontend/src/components/LandingPage.jsx)), real workout totals (`Total Workouts`, `Active Time`, `Energy Burned`, `Avg Duration`), 7-session energy & training-mix analytics ([WorkoutAnalytics.jsx](fitness-app-frontend/src/components/WorkoutAnalytics.jsx)), filterable/sortable history cards with `kcal/min` burn rates, SVG intensity gauge, copyable coaching insights, `PENDING`/`PROCESSING`/`COMPLETED`/`FAILED`/`QUEUE_FAILED` state machine, auto-polling, legacy-document fallback, and `/profile` view backed by `GET /api/users/me`.
+- **Containerized Dev Stack & Prod Preflight:** 11-container non-root Docker Compose dev stack (`postgres`, `mongo`, `kafka` KRaft, `keycloak`, `eureka`, `configserver`, `userservice`, `activityservice`, `aiservice`, `gateway`, `frontend` Nginx) verified end-to-end, plus [neon-prod-schema.sql](deploy/postgres/neon-prod-schema.sql) and [preflight-prod.sh](deploy/preflight-prod.sh) for single-command production readiness checks.
 
 ### Planned / Not Yet Live in Public Production
 - Public single-VM HTTPS deployment with Caddy Let's Encrypt certificates and external Neon PostgreSQL + MongoDB Atlas ([AEROFIT_CLOUD_PLAN.md](AEROFIT_CLOUD_PLAN.md)).
-- Confirmed Neon PostgreSQL `users` table schema migration (`keycloak_id` unique/non-null and dropping legacy `password` column before `ddl-auto: validate`).
-- Live GitHub Actions runner execution once pushed to a GitHub remote repository.
+- Applying [neon-prod-schema.sql](deploy/postgres/neon-prod-schema.sql) against your live Neon PostgreSQL instance before booting `userservice` with `ddl-auto: validate`.
+- Confirming live GitHub Actions runner results on the pushed repository (`origin/main`).
 
 ---
 
@@ -271,7 +271,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml down
 | :--- | :--- | :--- |
 | **Backend unit, security & WebMvc/WebFlux tests** | Run `./mvnw -B test` in each module (`eureka`, `configserver`, `gateway`, `userservice`, `activityservice`, `aiservice`) | `93/93` passed (`1` + `1` + `15` + `25` + `23` + `28`), `0` failed, `0` skipped (offline, no real DB/Gemini) |
 | **Live Kafka broker integration check** *(needs broker on `localhost:9092`)* | `./mvnw -f aiservice/pom.xml test -Dtest=KafkaBrokerIntegrationIT` | `1/1` passed (verified earlier against local Kafka `4.3.1`) |
-| **Frontend lint, tests & production build** | `npm --prefix fitness-app-frontend ci && npm --prefix fitness-app-frontend run lint && npm --prefix fitness-app-frontend test && npm --prefix fitness-app-frontend run build` | ESLint `0`, `9/9` Node/`react-dom/server` tests passed, Vite build succeeded (`0` `localhost:*` strings in `PROD` bundle) |
+| **Frontend lint, tests & production build** | `npm --prefix fitness-app-frontend ci && npm --prefix fitness-app-frontend run lint && npm --prefix fitness-app-frontend test && npm --prefix fitness-app-frontend run build` | ESLint `0`, `11/11` Node/`react-dom/server` tests passed, Vite build succeeded (`482ms`) |
 | **Live Docker E2E & failure checks** | Automated PKCE `S256` flow against running Compose stack (`http://localhost:3000` + `:8181`) | Passed Steps 1–13 (`COMPLETED` Gemini recommendation, cross-user `403`, `401` rejections, idempotent `/retry-ai`, restart recovery) |
 
 Detailed logs and reports: [AEROFIT_VERIFICATION.md](AEROFIT_VERIFICATION.md) and [AEROFIT_PRODUCTION_VERIFICATION.md](AEROFIT_PRODUCTION_VERIFICATION.md).
@@ -282,7 +282,7 @@ Detailed logs and reports: [AEROFIT_VERIFICATION.md](AEROFIT_VERIFICATION.md) an
 
 - **CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)):** Change-aware single workflow with build matrix (Java `21`, Node `24`, `apache/kafka:4.3.1` service for `KafkaBrokerIntegrationIT`, Compose `config -q`, and Docker image builds). Security-critical modules remain mandatory on backend/config edits; docs-only edits skip heavy builds.
 - **CD ([.github/workflows/cd.yml](.github/workflows/cd.yml)):** Manual `workflow_dispatch` SSH deployment to a single VM using immutable GHCR commit-SHA tags (`build-and-deploy` and `rollback-to-tag`), strict SSH host-key verification, pre-rollout Compose validation, and no automatic deploys until target host provisioning is confirmed.
-- **Cloud Plan & Runbooks:** [AEROFIT_DEPLOYMENT.md](AEROFIT_DEPLOYMENT.md), [AEROFIT_CICD.md](AEROFIT_CICD.md), and [AEROFIT_CLOUD_PLAN.md](AEROFIT_CLOUD_PLAN.md). *(Workflows passed local YAML/command checks; not yet executed live on GitHub Actions.)*
+- **Cloud Plan & Runbooks:** [AEROFIT_DEPLOYMENT.md](AEROFIT_DEPLOYMENT.md), [AEROFIT_CICD.md](AEROFIT_CICD.md), and [AEROFIT_CLOUD_PLAN.md](AEROFIT_CLOUD_PLAN.md). *(Workflows passed local YAML/command checks and are pushed to GitHub; confirm live runner execution in the Actions tab.)*
 
 ---
 
@@ -303,8 +303,8 @@ No screenshot image files are stored in the repository yet (UI states were verif
 
 ## 15. Known Limitations
 
-- **Deployment Readiness Status:** **`CONDITIONALLY READY`** — local Docker stack is verified end-to-end, while public Caddy HTTPS, live Neon PostgreSQL / MongoDB Atlas prod connectivity, Neon `users` table migration (`keycloak_id` unique/non-null), credential rotation, and live GitHub Actions runs remain pending.
-- **Browser Automation & Client Tests:** Automated frontend tests (`9/9`) verify Redux/API/state rendering via `react-dom/server`; interactive DOM event tests (`jsdom` + Testing Library) are not installed yet.
+- **Deployment Readiness Status:** **`CONDITIONALLY READY`** — local Docker stack is verified end-to-end and production bootstrap helpers ([neon-prod-schema.sql](deploy/postgres/neon-prod-schema.sql), [preflight-prod.sh](deploy/preflight-prod.sh)) are in place; public Caddy HTTPS, live Neon PostgreSQL / MongoDB Atlas prod connectivity, credential rotation, and live GitHub Actions runner verification remain pending until VM provisioning.
+- **Browser Automation & Client Tests:** Automated frontend tests (`11/11`) verify Redux/API/state rendering via `react-dom/server`; interactive DOM event tests (`jsdom` + Testing Library) are not installed yet.
 - **Unused MUI Dependencies:** `@mui/material`, `@emotion/react`, `@emotion/styled`, and `@fontsource/roboto` remain in `fitness-app-frontend/package.json` from initial scaffolding alongside the custom CSS theme.
 
 ---

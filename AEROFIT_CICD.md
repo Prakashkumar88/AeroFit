@@ -124,5 +124,5 @@ Because every deployment tags images with immutable commit SHAs (`<github.sha>`)
 
 - **Validated locally:**
   - YAML syntax verified via Ruby (`ruby -ryaml` → `WORKFLOW_YAML_OK`) on `.github/workflows/ci.yml` and `.github/workflows/cd.yml`.
-  - Equivalent local commands verified passing: all 6 Maven test suites (`93/93`), frontend `lint` + `test` (`9/9`) + HTTPS `build`, `docker compose config -q` (`base`/`dev`/`prod`), realm renderer (`render-prod-realm.sh`), and Docker builds.
-- **Not yet executed on GitHub:** Neither `ci.yml` nor `cd.yml` has executed on GitHub Actions yet because this workspace is not connected/pushed to a GitHub remote repository.
+  - Equivalent local commands verified passing: all 6 Maven test suites (`93/93`), frontend `lint` + `test` (`11/11`) + `build`, `docker compose config -q` (`base`/`dev`/`prod`), realm renderer (`render-prod-realm.sh`), preflight check (`preflight-prod.sh`), and Docker builds.
+- **GitHub Execution Status:** Workflows are committed and pushed to `origin/main`; confirm the live `AeroFit CI` run in the repository **Actions** tab, and configure `DEPLOY_*` secrets + `APP_DOMAIN`/`AUTH_DOMAIN` variables before triggering manual `cd.yml`.

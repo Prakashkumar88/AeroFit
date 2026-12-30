@@ -11,7 +11,7 @@
 | :--- | :--- | :--- | :--- |
 | **Level 1** | Static configuration, env vars, `ActivityCreatedEvent` compatibility, `ActivityType` enum parity, DTOs, Gateway routes, security configs, null handling, prod `localhost` check | Source, YAML, Compose, Dockerfiles, frontend bundle (`dist/`) | **PASS** (after 4 fixes below) |
 | **Level 2** | `eureka` (`1/1`), `configserver` (`1/1`), `gateway` (`15/15`), `userservice` (`25/25`), `activityservice` (`23/23`), `aiservice` (`28/28`) | Real Maven offline unit/security/H2/Netty test suites (`93/93`) | **PASS** |
-| **Level 2** | `fitness-app-frontend` (`lint`, `9/9` SSR component/slice/API tests, `vite build`) | Real ESLint 9, Node 24 test runner + `esbuild`, Vite 7 build | **PASS** |
+| **Level 2** | `fitness-app-frontend` (`lint`, `11/11` SSR component/slice/API tests, `vite build`) | Real ESLint 9, Node 24 test runner + `esbuild`, Vite 7 build | **PASS** |
 | **Level 3** | Compose validation (`base`, `dev`, `prod`), 7 multi-stage non-root image builds, 11-container dev startup, `/actuator/health/readiness`, log scan, `docker stats` | Live Docker Desktop (`linux/arm64`) | **PASS** (prod `mem_limit` adjusted) |
 | **Level 3/4** | Live HTTPS Caddy Let's Encrypt TLS & external Neon/Atlas production connectivity | Single-VM public domain deployment | **BLOCKED** *(no public VM/DNS/TLS provisioned here)* |
 | **Level 4** | Steps 1–13: SPA `/`, PKCE `S256` login (`keycloak` `:8181`) for 2 ephemeral users, JIT profile sync (`/api/users/me`), workout creation (`201`), Kafka → AI Service → Gemini (`COMPLETED`), recommendation JSON completeness, cross-user isolation (`403`), logout | Live 11-container stack (`http://localhost:3000` + `http://localhost:8181` + Gemini API) via automated HTTP PKCE runner (`verify_live_e2e.py`) | **PASS** |
@@ -35,8 +35,8 @@
   - **Total:** `93/93` passed, `0` failed, `0` skipped.
 - **Frontend verification:**
   - `npm --prefix fitness-app-frontend run lint` → exit `0`
-  - `npm --prefix fitness-app-frontend test` → `9/9` passed, `0` failed
-  - `npm --prefix fitness-app-frontend run build` → `dist/` built in `510ms`
+  - `npm --prefix fitness-app-frontend test` → `11/11` passed, `0` failed
+  - `npm --prefix fitness-app-frontend run build` → `dist/` built cleanly in `482ms`
   - `grep -rnE 'localhost:(8080|8181|5173|3000)' fitness-app-frontend/dist/` (with `PROD` HTTPS args) → `0` matches
 
 ### Level 3 (Containers, Health & Memory)
@@ -79,12 +79,12 @@
 ## 4. Remaining Blockers & Manual Verification Steps
 
 1. **Credential Rotation Required:** Rotate the Gemini API key, Neon DB password, and MongoDB Atlas credentials previously stored in `.idea/workspace.xml` / chat before public deployment.
-2. **Neon PostgreSQL Schema Migration Pending Confirmation:** Confirm and run DDL alignment on Neon (`users.keycloak_id` unique/non-null, drop legacy `users.password`) before running `userservice` `prod` (`ddl-auto: validate`).
+2. **Neon PostgreSQL Schema Migration Script Ready to Apply:** Run `psql "$USER_DB_URL" -f deploy/postgres/neon-prod-schema.sql` against your live Neon PostgreSQL database before booting `userservice` under `prod` (`ddl-auto: validate`).
 3. **Live Single-VM HTTPS & Managed DB Smoke Test Pending:** Once a 4+ GB RAM VM and DNS domains (`APP_DOMAIN`, `AUTH_DOMAIN`) are provisioned:
-   - Run `./deploy/keycloak/render-prod-realm.sh`
+   - Run `./deploy/preflight-prod.sh` (validates `.env`, renders prod Keycloak realm, validates merged Compose YAML)
    - Run `docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env up -d --build --wait`
    - Verify real browser Keycloak login, Neon/Atlas connectivity, and Caddy TLS certs (`https://${APP_DOMAIN}`).
-4. **GitHub Actions CI Pending:** Add `.github/workflows/ci.yml` when initializing/pushing the Git repository.
+4. **Live GitHub Actions Run Confirmation:** `.github/workflows/ci.yml` and `.github/workflows/cd.yml` are committed and pushed to `main`; verify the CI run completes green in GitHub Actions.
 5. **Interactive Browser UI Walkthrough:** Open `http://localhost:3000/` in Brave/Chrome to manually verify visual login → dashboard → workout submission → AI coaching UI transitions (headless browser automation could not connect because Chrome remote debugging wasn't enabled).
 
 ---
@@ -93,5 +93,5 @@
 
 **Classification: `CONDITIONALLY READY`**
 
-- **Why not `NOT READY`:** All static contracts, `93/93` backend tests, `9/9` frontend tests, multi-stage non-root Docker builds, all 11 container healthchecks, and live end-to-end flows (Keycloak PKCE `S256`, JIT Postgres user sync, Mongo activity persistence, Kafka delivery, live Gemini structured JSON recommendations, idempotent retries, cross-user `403` isolation, `401` rejections, and logout) are verified passing right now.
+- **Why not `NOT READY`:** All static contracts, `93/93` backend tests, `11/11` frontend tests, multi-stage non-root Docker builds, all 11 container healthchecks, production preflight validation (`deploy/preflight-prod.sh`, `deploy/postgres/neon-prod-schema.sql`), and live end-to-end flows (Keycloak PKCE `S256`, JIT Postgres user sync, Mongo activity persistence, Kafka delivery, live Gemini structured JSON recommendations, idempotent retries, cross-user `403` isolation, `401` rejections, and logout) are verified passing right now.
 - **Why not `READY FOR DEPLOYMENT` yet:** Production deployment requires (1) rotating exposed credentials, (2) confirming/applying the Neon PostgreSQL `users` table migration for `ddl-auto: validate`, and (3) validating Caddy Let's Encrypt HTTPS and external Neon/Atlas connections on a real 4+ GB public VM with DNS.
