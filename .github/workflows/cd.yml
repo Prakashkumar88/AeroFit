@@ -1,0 +1,223 @@
+name: AeroFit Manual CD (Single-VM SSH)
+
+# Manual dispatch ONLY until the target production VM and SSH host key are configured.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Deployment action
+        type: choice
+        required: true
+        default: build-and-deploy
+        options:
+          - build-and-deploy
+          - rollback-to-tag
+      image_tag:
+        description: Existing GHCR commit SHA tag (required only for rollback-to-tag)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  guard:
+    name: Validate Branch & Inputs
+    runs-on: ubuntu-latest
+    outputs:
+      target_tag: ${{ steps.resolve.outputs.target_tag }}
+      should_build: ${{ steps.resolve.outputs.should_build }}
+    steps:
+      - name: Enforce approved branch and validate tag input
+        id: resolve
+        run: |
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "Production deployments are permitted only from the main branch (got ${{ github.ref }})." >&2
+            exit 1
+          fi
+
+          if [ "${{ inputs.action }}" = "rollback-to-tag" ]; then
+            TAG="${{ inputs.image_tag }}"
+            if [ -z "$TAG" ]; then
+              echo "image_tag is required when action=rollback-to-tag." >&2
+              exit 1
+            fi
+            if ! echo "$TAG" | grep -Eq '^[a-zA-Z0-9._-]{7,64}$'; then
+              echo "Invalid image_tag format." >&2
+              exit 1
+            fi
+            echo "target_tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "target_tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-push:
+    name: Build & Push ${{ matrix.service }} Image
+    needs: guard
+    if: needs.guard.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - service: eureka
+            context: ./eureka
+          - service: configserver
+            context: ./configserver
+          - service: gateway
+            context: ./gateway
+          - service: userservice
+            context: ./userservice
+          - service: activityservice
+            context: ./activityservice
+          - service: aiservice
+            context: ./aiservice
+          - service: frontend
+            context: ./fitness-app-frontend
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Lowercase repository owner for GHCR
+        id: meta
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "registry_prefix=ghcr.io/${OWNER}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate frontend domain variables for production build
+        if: matrix.service == 'frontend'
+        run: |
+          if [ -z "${{ vars.APP_DOMAIN }}" ] || [ -z "${{ vars.AUTH_DOMAIN }}" ]; then
+            echo "Repository variables APP_DOMAIN and AUTH_DOMAIN must be set before building the production frontend image." >&2
+            exit 1
+          fi
+
+      - name: Build and push immutable service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.registry_prefix }}/aerofit-${{ matrix.service }}:${{ needs.guard.outputs.target_tag }}
+          build-args: |
+            VITE_API_BASE_URL=/api
+            VITE_KEYCLOAK_URL=https://${{ vars.AUTH_DOMAIN }}
+            VITE_KEYCLOAK_REALM=fitness-app
+            VITE_KEYCLOAK_CLIENT_ID=oauth2-pkce-client
+            VITE_REDIRECT_URI=https://${{ vars.APP_DOMAIN }}/
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy-vm:
+    name: Deploy to Single VM over SSH
+    needs: [guard, build-and-push]
+    if: ${{ !cancelled() && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') }}
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout deployment files
+        uses: actions/checkout@v4
+
+      - name: Validate required SSH secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          for var in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_HOST_KEY DEPLOY_PATH; do
+            if [ -z "${!var}" ]; then
+              echo "Missing required production secret: ${var}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Configure SSH with verified host key (StrictHostKeyChecking=yes)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_HOST_KEY" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Sync Compose and proxy files and roll out verified tag
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          TARGET_TAG: ${{ needs.guard.outputs.target_tag }}
+          GHCR_ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE_PREFIX="ghcr.io/${OWNER}/"
+          SSH_OPTS="-i ~/.ssh/deploy_key -p ${DEPLOY_PORT} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o IdentitiesOnly=yes -o BatchMode=yes"
+
+          ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" "mkdir -p '${DEPLOY_PATH}/deploy/caddy' '${DEPLOY_PATH}/deploy/keycloak'"
+          scp -P "${DEPLOY_PORT}" -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o IdentitiesOnly=yes -o BatchMode=yes \
+            docker-compose.yml docker-compose.prod.yml "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
+          scp -P "${DEPLOY_PORT}" -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o IdentitiesOnly=yes -o BatchMode=yes \
+            deploy/caddy/Caddyfile "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/deploy/caddy/Caddyfile"
+          scp -P "${DEPLOY_PORT}" -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o IdentitiesOnly=yes -o BatchMode=yes \
+            deploy/keycloak/fitness-app-realm.prod.template.json deploy/keycloak/render-prod-realm.sh "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/deploy/keycloak/"
+
+          # Pass GHCR token via stdin so it never appears in remote process arguments or logs
+          printf '%s\n' "$GHCR_TOKEN" | ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" "docker login ghcr.io -u '${GHCR_ACTOR}' --password-stdin >/dev/null"
+
+          ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- "$DEPLOY_PATH" "$IMAGE_PREFIX" "$TARGET_TAG" <<'REMOTE_EOF'
+            set -euo pipefail
+            DEPLOY_PATH="$1"
+            IMAGE_PREFIX="$2"
+            IMAGE_TAG="$3"
+
+            cd "$DEPLOY_PATH"
+            if [ ! -f .env ]; then
+              echo "Missing ${DEPLOY_PATH}/.env on target host." >&2
+              exit 1
+            fi
+
+            chmod +x deploy/keycloak/render-prod-realm.sh
+            ./deploy/keycloak/render-prod-realm.sh
+
+            export AEROFIT_IMAGE_PREFIX="$IMAGE_PREFIX"
+            export IMAGE_TAG="$IMAGE_TAG"
+
+            # Validate merged configuration before modifying running containers
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env config -q
+
+            # Pull exact immutable images and apply update cleanly without pruning unrelated images/volumes
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env pull
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env up -d --no-build --wait --wait-timeout 180
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env ps
+
+            APP_DOMAIN_VAL=$(grep -E '^APP_DOMAIN=' .env | head -n 1 | cut -d '=' -f2- | tr -d '"\r')
+            if [ -n "$APP_DOMAIN_VAL" ]; then
+              curl -fsS --max-time 15 "https://${APP_DOMAIN_VAL}/" >/dev/null
+              echo "Verified HTTPS root response on https://${APP_DOMAIN_VAL}/"
+            fi
+          REMOTE_EOF
+
+      - name: Clean up temporary SSH key
+        if: always()
+        run: rm -rf ~/.ssh/deploy_key ~/.ssh/known_hosts
