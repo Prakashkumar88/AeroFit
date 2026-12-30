@@ -1,0 +1,47 @@
+# AeroFit Production HTTPS Reverse Proxy (Caddy 2)
+# Caddy automatically provisions and renews Let's Encrypt TLS certificates for APP_DOMAIN and AUTH_DOMAIN.
+
+{$APP_DOMAIN} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Never expose Spring Boot Actuator endpoints publicly
+	@actuator path /actuator*
+	respond @actuator 404
+
+	# Proxy /api/** to internal Spring Cloud Gateway (or via frontend nginx)
+	handle /api/* {
+		reverse_proxy gateway:8080
+	}
+
+	# Serve built React SPA from frontend container
+	handle {
+		reverse_proxy frontend:8080
+	}
+}
+
+{$AUTH_DOMAIN} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	# Do not expose Keycloak Admin Console publicly on the internet;
+	# access admin UI via SSH tunnel (`ssh -L 8181:localhost:8080`) when needed.
+	@kc_admin path /admin*
+	respond @kc_admin 403
+
+	handle {
+		reverse_proxy keycloak:8080
+	}
+}

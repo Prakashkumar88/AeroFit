@@ -1,0 +1,303 @@
+name: AeroFit CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  detect-changes:
+    name: Detect Changed Modules
+    runs-on: ubuntu-latest
+    outputs:
+      run_backend: ${{ steps.filter.outputs.run_backend }}
+      backend_modules: ${{ steps.filter.outputs.backend_modules }}
+      run_kafka_it: ${{ steps.filter.outputs.run_kafka_it }}
+      run_frontend: ${{ steps.filter.outputs.run_frontend }}
+      run_docker: ${{ steps.filter.outputs.run_docker }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute changed paths and required verification matrix
+        id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run_backend=true" >> "$GITHUB_OUTPUT"
+            echo 'backend_modules=["eureka","configserver","gateway","userservice","activityservice","aiservice"]' >> "$GITHUB_OUTPUT"
+            echo "run_kafka_it=true" >> "$GITHUB_OUTPUT"
+            echo "run_frontend=true" >> "$GITHUB_OUTPUT"
+            echo "run_docker=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+            CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          else
+            BEFORE_SHA="${{ github.event.before }}"
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+              CHANGED=$(git diff --name-only "$BEFORE_SHA" "${{ github.sha }}")
+            else
+              CHANGED=$(git ls-files)
+            fi
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          NON_DOC=$(echo "$CHANGED" | grep -Ev '^(\.idea/|\.vscode/|.*\.md$)' || true)
+          if [ -z "$NON_DOC" ]; then
+            echo "Documentation-only change detected; skipping build/test jobs."
+            echo "run_backend=false" >> "$GITHUB_OUTPUT"
+            echo 'backend_modules=[]' >> "$GITHUB_OUTPUT"
+            echo "run_kafka_it=false" >> "$GITHUB_OUTPUT"
+            echo "run_frontend=false" >> "$GITHUB_OUTPUT"
+            echo "run_docker=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ALL_BACKEND=false
+          if echo "$NON_DOC" | grep -Eq '^(configserver/|docker-compose|deploy/|keycloak/|\.github/workflows/ci\.yml)'; then
+            ALL_BACKEND=true
+          fi
+
+          MODULES=()
+          SECURITY_CRITICAL=("gateway" "userservice" "activityservice" "aiservice")
+          ANY_BACKEND_CHANGED=false
+
+          for svc in eureka configserver gateway userservice activityservice aiservice; do
+            if [ "$ALL_BACKEND" = true ] || echo "$NON_DOC" | grep -q "^${svc}/"; then
+              MODULES+=("$svc")
+              ANY_BACKEND_CHANGED=true
+            fi
+          done
+
+          # Security-critical services stay mandatory whenever any backend/shared config changes
+          if [ "$ANY_BACKEND_CHANGED" = true ]; then
+            for sec in "${SECURITY_CRITICAL[@]}"; do
+              if [[ ! " ${MODULES[*]} " =~ " ${sec} " ]]; then
+                MODULES+=("$sec")
+              fi
+            done
+          fi
+
+          if [ "${#MODULES[@]}" -gt 0 ]; then
+            JSON_LIST=$(printf '"%s",' "${MODULES[@]}")
+            JSON_LIST="[${JSON_LIST%,}]"
+            echo "run_backend=true" >> "$GITHUB_OUTPUT"
+            echo "backend_modules=${JSON_LIST}" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_backend=false" >> "$GITHUB_OUTPUT"
+            echo 'backend_modules=[]' >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ "$ALL_BACKEND" = true ] || echo "$NON_DOC" | grep -Eq '^(activityservice/|aiservice/)'; then
+            echo "run_kafka_it=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_kafka_it=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$NON_DOC" | grep -Eq '^(fitness-app-frontend/|docker-compose|deploy/|keycloak/|\.github/workflows/ci\.yml)'; then
+            echo "run_frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "run_docker=true" >> "$GITHUB_OUTPUT"
+
+  backend-test:
+    name: Backend Unit & Security (${{ matrix.module }})
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_backend == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.detect-changes.outputs.backend_modules) }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build and run offline Maven unit/security tests
+        working-directory: ${{ matrix.module }}
+        run: |
+          chmod +x mvnw
+          ./mvnw -B test
+
+  kafka-integration:
+    name: Kafka Broker Integration (aiservice)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_kafka_it == 'true'
+    runs-on: ubuntu-latest
+    services:
+      kafka:
+        image: apache/kafka:4.3.1
+        ports:
+          - 9092:9092
+        env:
+          KAFKA_NODE_ID: 1
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+          CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Wait for Kafka broker readiness on localhost:9092
+        run: |
+          for i in $(seq 1 30); do
+            if (echo > /dev/tcp/127.0.0.1/9092) >/dev/null 2>&1; then
+              echo "Kafka broker ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Kafka broker failed to start in time." >&2
+          exit 1
+
+      - name: Run KafkaBrokerIntegrationIT
+        working-directory: aiservice
+        run: |
+          chmod +x mvnw
+          ./mvnw -B test -Dtest=KafkaBrokerIntegrationIT
+
+  frontend-test:
+    name: Frontend Lint, Test & Prod Build
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fitness-app-frontend
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: fitness-app-frontend/package-lock.json
+
+      - name: Install dependencies cleanly from lockfile
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run frontend unit/component tests
+        run: npm test
+
+      - name: Build production Vite bundle with HTTPS placeholders
+        env:
+          VITE_API_BASE_URL: /api
+          VITE_KEYCLOAK_URL: https://auth.aerofit.example.com
+          VITE_KEYCLOAK_REALM: fitness-app
+          VITE_KEYCLOAK_CLIENT_ID: oauth2-pkce-client
+          VITE_REDIRECT_URI: https://aerofit.example.com/
+        run: |
+          npm run build
+          if grep -rnE 'localhost:(8080|8181|5173|3000)' dist/; then
+            echo "Error: localhost URL leaked into production frontend bundle." >&2
+            exit 1
+          fi
+
+  docker-verify:
+    name: Compose Config, Realm & Image Builds
+    needs: [detect-changes, backend-test, frontend-test]
+    if: ${{ !cancelled() && needs.detect-changes.outputs.run_docker == 'true' && (needs.backend-test.result == 'success' || needs.backend-test.result == 'skipped') && (needs.frontend-test.result == 'success' || needs.frontend-test.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Validate Compose configurations (base, dev, prod)
+        env:
+          APP_DOMAIN: aerofit.example.com
+          AUTH_DOMAIN: auth.aerofit.example.com
+          USER_DB_URL: jdbc:postgresql://placeholder-db:5432/neondb?sslmode=require
+          USER_DB_USERNAME: ci_placeholder_user
+          USER_DB_PASSWORD: ci_placeholder_password
+          ACTIVITY_MONGODB_URI: mongodb://placeholder-mongo:27017/fitnessMicroDB
+          AI_MONGODB_URI: mongodb://placeholder-mongo:27017/aiRecommendations
+          GEMINI_KEY: ci_placeholder_gemini_key
+          INTERNAL_SERVICE_SECRET: ci_placeholder_internal_secret
+        run: |
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+
+      - name: Validate production Keycloak realm template renderer
+        env:
+          APP_DOMAIN: aerofit.example.com
+        run: |
+          chmod +x deploy/keycloak/render-prod-realm.sh
+          ./deploy/keycloak/render-prod-realm.sh
+          if grep -n "localhost" keycloak/prod-import/fitness-app-realm.json; then
+            echo "Error: localhost found in rendered production realm." >&2
+            exit 1
+          fi
+          rm -rf keycloak/prod-import
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker Compose images
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml build
+
+  ci-status:
+    name: CI Gate
+    needs: [detect-changes, backend-test, kafka-integration, frontend-test, docker-verify]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all executed jobs succeeded
+        run: |
+          results="${{ needs.detect-changes.result }} ${{ needs.backend-test.result }} ${{ needs.kafka-integration.result }} ${{ needs.frontend-test.result }} ${{ needs.docker-verify.result }}"
+          echo "Job results: $results"
+          for r in $results; do
+            if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then
+              echo "CI gate failed due to job status: $r" >&2
+              exit 1
+            fi
+          done
