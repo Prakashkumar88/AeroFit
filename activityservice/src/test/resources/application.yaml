@@ -1,0 +1,27 @@
+spring:
+  cloud:
+    config:
+      enabled: false
+  mongodb:
+    uri: mongodb://localhost:27017/fitnessTestDB
+    database: fitnessTestDB
+  data:
+    mongodb:
+      auto-index-creation: false
+  kafka:
+    bootstrap-servers: localhost:9092
+    listener:
+      auto-startup: false
+kafka:
+  topic:
+    name: activity-events
+eureka:
+  client:
+    enabled: false
+app:
+  security:
+    internal-token: test-internal-secret
+    jwt:
+      issuer-uri: http://localhost:8181/realms/fitness-app
+      allowed-audiences: oauth2-pkce-client
+      allowed-azp: oauth2-pkce-client
