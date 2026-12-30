@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: ai-service
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  data:
+    mongodb:
+      auto-index-creation: ${AI_MONGO_AUTO_INDEX:true}
+
+server:
+  port: ${AI_SERVICE_PORT:8083}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+    import: configserver:${CONFIG_SERVER_URL}
