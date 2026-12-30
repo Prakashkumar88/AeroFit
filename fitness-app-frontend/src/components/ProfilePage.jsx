@@ -30,12 +30,13 @@ export const ProfileView = ({ profile, tokenUser, loading, error, onRetry }) => 
   const email = profile?.email || tokenUser?.email || 'Not provided';
 
   return (
-    <div style={{ maxWidth: '760px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }} className="animate-fade">
+    <div className="main-content animate-fade" style={{ maxWidth: '820px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Athlete Profile</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-            Synced identity details from AeroFit User Service & Keycloak SSO.
+          <span className="hero-kicker">Athlete Identity</span>
+          <h1 style={{ fontSize: '1.85rem', fontWeight: 800 }}>Athlete Profile</h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+            Synced identity details from AeroFit User Service &amp; Keycloak SSO.
           </p>
         </div>
         <Link to="/activities" className="btn-secondary" style={{ textDecoration: 'none' }}>
@@ -55,44 +56,48 @@ export const ProfileView = ({ profile, tokenUser, loading, error, onRetry }) => 
       )}
 
       <div className="glass-panel" style={{ padding: '2rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', paddingBottom: '1.5rem', borderBottom: '1px solid var(--panel-border)' }}>
-          <div
-            className="nav-avatar"
-            style={{ width: '56px', height: '56px', fontSize: '1.15rem' }}
-          >
-            {fullName.slice(0, 2).toUpperCase()}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', paddingBottom: '1.5rem', borderBottom: '1px solid var(--panel-border)', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <div
+              className="nav-avatar"
+              style={{ width: '60px', height: '60px', fontSize: '1.25rem', boxShadow: '0 6px 18px var(--primary-glow)' }}
+            >
+              {fullName.slice(0, 2).toUpperCase()}
+            </div>
+            <div>
+              <h2 style={{ fontSize: '1.4rem', fontWeight: 800 }}>{fullName}</h2>
+              <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)' }}>{email}</p>
+            </div>
           </div>
-          <div>
-            <h2 style={{ fontSize: '1.35rem', fontWeight: 800 }}>{fullName}</h2>
-            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{email}</p>
-          </div>
+
+          <span className="status-badge completed">OIDC Verified</span>
         </div>
 
         <div className="profile-grid">
           <div className="metric-box">
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Account Role</div>
-            <div style={{ fontSize: '1rem', fontWeight: 700, marginTop: '0.25rem' }}>
+            <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', fontWeight: 700 }}>Account Role</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 700, marginTop: '0.3rem' }}>
               {profile?.role || 'USER'}
             </div>
           </div>
 
           <div className="metric-box">
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Member Since</div>
-            <div style={{ fontSize: '1rem', fontWeight: 700, marginTop: '0.25rem' }}>
+            <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', fontWeight: 700 }}>Member Since</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 700, marginTop: '0.3rem' }}>
               {formatMemberDate(profile?.createdAt)}
             </div>
           </div>
 
           <div className="metric-box">
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>User Service ID</div>
-            <div style={{ fontSize: '0.88rem', fontWeight: 600, marginTop: '0.25rem', wordBreak: 'break-all' }}>
+            <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', fontWeight: 700 }}>User Service ID</div>
+            <div style={{ fontSize: '0.88rem', fontWeight: 600, marginTop: '0.3rem', wordBreak: 'break-all' }}>
               {profile?.id || 'Pending sync'}
             </div>
           </div>
 
           <div className="metric-box">
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Keycloak Subject (sub)</div>
-            <div style={{ fontSize: '0.88rem', fontWeight: 600, marginTop: '0.25rem', wordBreak: 'break-all' }}>
+            <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', fontWeight: 700 }}>Keycloak Subject (sub)</div>
+            <div style={{ fontSize: '0.88rem', fontWeight: 600, marginTop: '0.3rem', wordBreak: 'break-all' }}>
               {profile?.keycloakId || tokenUser?.sub || 'N/A'}
             </div>
           </div>

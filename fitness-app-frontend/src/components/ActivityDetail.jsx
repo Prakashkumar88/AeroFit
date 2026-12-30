@@ -6,17 +6,15 @@ import {
   getActivityDetail,
   retryActivityAi,
 } from '../services/api';
+import {
+  computeBurnRate,
+  formatActivityType,
+  getActivityColor,
+} from '../utils/activityMeta.js';
+import ActivityIcon from './ActivityIcon.jsx';
 
 const MAX_AUTO_POLLS = 8;
 const AUTO_POLL_INTERVAL_MS = 3000;
-
-const formatType = (type) => {
-  if (!type) return 'Workout';
-  return type
-    .replace(/_/g, ' ')
-    .toLowerCase()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-};
 
 const formatDateTime = (value) => {
   if (!value) return 'N/A';
@@ -65,6 +63,76 @@ const resolveRecommendationStatus = (activity, recommendation) => {
   return activity?.aiProcessingStatus || 'PENDING';
 };
 
+const IntensityGauge = ({ burnRate }) => {
+  const numeric = Number(burnRate) || 0;
+  const clamped = Math.min(Math.max(numeric / 18, 0), 1);
+  const radius = 34;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - clamped);
+  const intensityLabel =
+    numeric >= 12 ? 'High Output' : numeric >= 7 ? 'Moderate Tempo' : numeric > 0 ? 'Steady Zone' : 'N/A';
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '1rem',
+        padding: '0.9rem 1rem',
+        borderRadius: '14px',
+        background: 'var(--surface-subtle)',
+        border: '1px solid var(--panel-border)',
+        marginTop: '1.25rem',
+      }}
+    >
+      <svg width="82" height="82" viewBox="0 0 84 84" aria-hidden="true" style={{ flexShrink: 0 }}>
+        <circle
+          cx="42"
+          cy="42"
+          r={radius}
+          fill="none"
+          stroke="var(--panel-border-strong)"
+          strokeWidth="7"
+        />
+        <circle
+          cx="42"
+          cy="42"
+          r={radius}
+          fill="none"
+          stroke="var(--primary-color)"
+          strokeWidth="7"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          transform="rotate(-90 42 42)"
+        />
+        <text
+          x="42"
+          y="46"
+          textAnchor="middle"
+          fill="var(--text-primary)"
+          fontSize="13"
+          fontWeight="800"
+        >
+          {burnRate || '0.0'}
+        </text>
+      </svg>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+        <span style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)' }}>
+          Session Burn Rate
+        </span>
+        <span style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+          {burnRate ? `${burnRate} kcal/min` : 'N/A'}
+        </span>
+        <span style={{ fontSize: '0.78rem', color: 'var(--primary-color)', fontWeight: 600 }}>
+          {intensityLabel}
+        </span>
+      </div>
+    </div>
+  );
+};
+
 export const RecommendationPanel = ({
   activity,
   recommendation,
@@ -75,6 +143,7 @@ export const RecommendationPanel = ({
   onRefresh,
   onRetryAi,
 }) => {
+  const [copied, setCopied] = useState(false);
   const effectiveStatus = resolveRecommendationStatus(activity, recommendation);
 
   if (recommendationError) {
@@ -106,7 +175,7 @@ export const RecommendationPanel = ({
             <div className="ai-coach-icon">AI</div>
             <div>
               <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>AI Analysis Unavailable</h3>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                 Workout saved · Analysis needs retry
               </span>
             </div>
@@ -125,12 +194,7 @@ export const RecommendationPanel = ({
         )}
 
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={onRetryAi}
-            disabled={retrying}
-          >
+          <button type="button" className="btn-primary" onClick={onRetryAi} disabled={retrying}>
             {retrying ? 'Requesting Retry...' : 'Retry AI Analysis'}
           </button>
           <button type="button" className="btn-secondary" onClick={onRefresh}>
@@ -152,6 +216,26 @@ export const RecommendationPanel = ({
         )
       : [];
 
+    const handleCopyInsights = async () => {
+      if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+      const lines = [
+        `AeroFit AI Coach — ${formatActivityType(activity?.type)} (${activity?.duration} min, ${activity?.caloriesBurned} kcal)`,
+        summaryText ? `Summary: ${summaryText}` : '',
+        ...(recommendation.observations || []).map((x) => `- Observation: ${x}`),
+        ...(recommendation.improvements || []).map((x) => `- Improvement: ${x}`),
+        ...suggestions.map((x) => `- Next Workout: ${x}`),
+        ...(recommendation.recoverySuggestions || []).map((x) => `- Recovery: ${x}`),
+      ].filter(Boolean);
+
+      try {
+        await navigator.clipboard.writeText(lines.join('\n'));
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } catch {
+        setCopied(false);
+      }
+    };
+
     return (
       <div className="glass-panel recommendation-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', borderBottom: '1px solid var(--panel-border)', paddingBottom: '1rem', flexWrap: 'wrap' }}>
@@ -159,38 +243,44 @@ export const RecommendationPanel = ({
             <div className="ai-coach-icon">AI</div>
             <div>
               <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>AI Coach Insights</h3>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Generated using Gemini AI</span>
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Generated using Gemini AI</span>
             </div>
           </div>
-          <span className="status-badge completed">Completed</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="preset-chip"
+              onClick={handleCopyInsights}
+              aria-label="Copy coaching summary"
+            >
+              {copied ? 'Copied' : 'Copy Summary'}
+            </button>
+            <span className="status-badge completed">Completed</span>
+          </div>
         </div>
 
         {summaryText && (
           <div className="ai-coach-banner">
-            <div style={{ color: 'var(--primary-color)', marginTop: '2px' }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            <div style={{ color: 'var(--primary-color)', marginTop: '2px', flexShrink: 0 }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
               </svg>
             </div>
-            <div>
-              <p style={{ fontSize: '0.95rem', lineHeight: '1.5', fontStyle: 'italic', color: 'var(--text-primary)' }}>
-                &ldquo;{summaryText}&rdquo;
-              </p>
-            </div>
+            <p style={{ fontSize: '0.98rem', lineHeight: '1.55', color: 'var(--text-primary)', fontWeight: 500 }}>
+              &ldquo;{summaryText}&rdquo;
+            </p>
           </div>
         )}
 
         {Array.isArray(recommendation.observations) && recommendation.observations.length > 0 && (
           <div>
             <h4 className="detail-section-title">Workout Observations</h4>
-            <div>
-              {recommendation.observations.map((obs, index) => (
-                <div key={`obs-${index}`} className="list-item-bullet">
-                  <div className="bullet-icon improvement">•</div>
-                  <span>{obs}</span>
-                </div>
-              ))}
-            </div>
+            {recommendation.observations.map((obs, index) => (
+              <div key={`obs-${index}`} className="list-item-bullet">
+                <div className="bullet-icon improvement">•</div>
+                <span>{obs}</span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -200,14 +290,12 @@ export const RecommendationPanel = ({
               <div className="divider-line" />
             )}
             <h4 className="detail-section-title">Areas for Improvement</h4>
-            <div>
-              {recommendation.improvements.map((improvement, index) => (
-                <div key={`imp-${index}`} className="list-item-bullet">
-                  <div className="bullet-icon improvement">✓</div>
-                  <span>{improvement}</span>
-                </div>
-              ))}
-            </div>
+            {recommendation.improvements.map((improvement, index) => (
+              <div key={`imp-${index}`} className="list-item-bullet">
+                <div className="bullet-icon improvement">✓</div>
+                <span>{improvement}</span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -215,14 +303,12 @@ export const RecommendationPanel = ({
           <div>
             <div className="divider-line" />
             <h4 className="detail-section-title">Suggestions for Next Workout</h4>
-            <div>
-              {suggestions.map((suggestion, index) => (
-                <div key={`sug-${index}`} className="list-item-bullet">
-                  <div className="bullet-icon suggestion">✦</div>
-                  <span>{suggestion}</span>
-                </div>
-              ))}
-            </div>
+            {suggestions.map((suggestion, index) => (
+              <div key={`sug-${index}`} className="list-item-bullet">
+                <div className="bullet-icon suggestion">✦</div>
+                <span>{suggestion}</span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -230,14 +316,12 @@ export const RecommendationPanel = ({
           <div>
             <div className="divider-line" />
             <h4 className="detail-section-title">Recovery Suggestions</h4>
-            <div>
-              {recommendation.recoverySuggestions.map((recovery, index) => (
-                <div key={`rec-${index}`} className="list-item-bullet">
-                  <div className="bullet-icon suggestion">+</div>
-                  <span>{recovery}</span>
-                </div>
-              ))}
-            </div>
+            {recommendation.recoverySuggestions.map((recovery, index) => (
+              <div key={`rec-${index}`} className="list-item-bullet">
+                <div className="bullet-icon suggestion">+</div>
+                <span>{recovery}</span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -245,19 +329,17 @@ export const RecommendationPanel = ({
           <div>
             <div className="divider-line" />
             <h4 className="detail-section-title">Safety Guidelines</h4>
-            <div>
-              {recommendation.safety.map((safetyItem, index) => (
-                <div key={`saf-${index}`} className="list-item-bullet">
-                  <div className="bullet-icon safety">!</div>
-                  <span style={{ color: 'var(--text-secondary)' }}>{safetyItem}</span>
-                </div>
-              ))}
-            </div>
+            {recommendation.safety.map((safetyItem, index) => (
+              <div key={`saf-${index}`} className="list-item-bullet">
+                <div className="bullet-icon safety">!</div>
+                <span style={{ color: 'var(--text-secondary)' }}>{safetyItem}</span>
+              </div>
+            ))}
           </div>
         )}
 
         {recommendation.safetyDisclaimer && (
-          <div className="alert-banner info" style={{ marginTop: '0.5rem' }}>
+          <div className="alert-banner info">
             <span>{recommendation.safetyDisclaimer}</span>
           </div>
         )}
@@ -266,11 +348,18 @@ export const RecommendationPanel = ({
   }
 
   const badge = getStatusBadgeInfo(effectiveStatus);
+  const pollPercent = Math.min(100, Math.round((pollingCount / MAX_AUTO_POLLS) * 100));
+
   return (
-    <div className="glass-panel" style={{ padding: '2.5rem 2rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
+    <div className="glass-panel" style={{ padding: '2.75rem 2rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.1rem' }}>
+      <div className="stat-icon-badge" style={{ width: '56px', height: '56px', borderRadius: '50%', animation: 'pulseRing 2s infinite' }}>
+        <div className="spinner-lg" style={{ width: '28px', height: '28px' }} aria-hidden="true" />
+      </div>
+
       <span className={`status-badge ${badge.className}`}>{badge.label}</span>
+
       <div>
-        <h4 style={{ fontSize: '1.15rem', fontWeight: 700 }}>
+        <h4 style={{ fontSize: '1.2rem', fontWeight: 800 }}>
           {effectiveStatus === 'PROCESSING' ? 'AI Analysis In Progress' : 'AI Analysis Pending'}
         </h4>
         <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: '0.35rem', maxWidth: '420px' }}>
@@ -280,6 +369,12 @@ export const RecommendationPanel = ({
             : 'Click Check Status below if insights do not appear automatically.'}
         </p>
       </div>
+
+      {pollingCount > 0 && pollingCount < MAX_AUTO_POLLS && (
+        <div className="poll-progress-track" aria-hidden="true">
+          <div className="poll-progress-fill" style={{ width: `${pollPercent}%` }} />
+        </div>
+      )}
 
       {retryFeedback && (
         <div className={`alert-banner ${retryFeedback.type}`} role="status">
@@ -292,7 +387,7 @@ export const RecommendationPanel = ({
           type="button"
           className="btn-secondary"
           onClick={onRefresh}
-          style={{ fontSize: '0.85rem', padding: '0.5rem 1.25rem' }}
+          style={{ fontSize: '0.85rem', padding: '0.55rem 1.25rem' }}
         >
           Check Status
         </button>
@@ -301,7 +396,7 @@ export const RecommendationPanel = ({
           className="btn-secondary"
           onClick={onRetryAi}
           disabled={retrying}
-          style={{ fontSize: '0.85rem', padding: '0.5rem 1.25rem' }}
+          style={{ fontSize: '0.85rem', padding: '0.55rem 1.25rem' }}
         >
           {retrying ? 'Requesting Retry...' : 'Re-trigger AI'}
         </button>
@@ -351,88 +446,98 @@ export const ActivityDetailView = ({
   }
 
   const badge = getStatusBadgeInfo(resolveRecommendationStatus(activity, recommendation));
+  const burnRate = computeBurnRate(activity);
+  const accent = getActivityColor(activity.type);
 
   return (
-    <div style={{ maxWidth: '900px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }} className="animate-fade">
-      <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+    <div className="main-content animate-fade">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <button
           type="button"
           onClick={onBack}
           className="btn-secondary"
-          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1.25rem' }}
+          style={{ padding: '0.52rem 1.1rem' }}
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="15 18 9 12 15 6"></polyline>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="15 18 9 12 15 6" />
           </svg>
           Back to Dashboard
         </button>
+
+        <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          Activity ID: <code>{activity.id}</code>
+        </span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.5rem' }} className="detail-layout-grid">
-        <div className="glass-panel" style={{ padding: '2rem', position: 'relative', overflow: 'hidden' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
-            <div>
-              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Workout Entry
-              </span>
-              <h2 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>
-                {formatType(activity.type)}
-              </h2>
+      <div className="detail-layout-grid">
+        <div className="glass-panel" style={{ padding: '1.75rem', position: 'relative', overflow: 'hidden' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+              <div className="activity-icon-wrap" style={{ color: accent, width: '48px', height: '48px' }}>
+                <ActivityIcon type={activity.type} size={24} />
+              </div>
+              <div>
+                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                  Workout Entry
+                </span>
+                <h2 style={{ fontSize: '1.6rem', fontWeight: 800, marginTop: '0.1rem' }}>
+                  {formatActivityType(activity.type)}
+                </h2>
+              </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.4rem' }}>
-              <div
-                style={{
-                  fontSize: '0.8rem',
-                  background: 'var(--panel-border)',
-                  padding: '0.4rem 0.8rem',
-                  borderRadius: '8px',
-                  color: 'var(--text-secondary)',
-                  fontWeight: 500,
-                }}
-              >
-                {formatDateTime(activity.startTime || activity.createdAt)}
+            <span className={`status-badge ${badge.className}`}>{badge.label}</span>
+          </div>
+
+          <div
+            style={{
+              fontSize: '0.8rem',
+              background: 'var(--surface-subtle)',
+              border: '1px solid var(--panel-border)',
+              padding: '0.45rem 0.75rem',
+              borderRadius: '10px',
+              color: 'var(--text-secondary)',
+              fontWeight: 600,
+              marginBottom: '1.25rem',
+            }}
+          >
+            Recorded: {formatDateTime(activity.startTime || activity.createdAt)}
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem', borderTop: '1px solid var(--panel-border)', borderBottom: '1px solid var(--panel-border)', padding: '1.25rem 0' }}>
+            <div>
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Duration</span>
+              <div style={{ fontSize: '1.6rem', fontWeight: 800, marginTop: '0.2rem' }}>
+                {activity.duration}{' '}
+                <span style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-secondary)' }}>min</span>
               </div>
-              <span className={`status-badge ${badge.className}`}>{badge.label}</span>
+            </div>
+            <div>
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Calories Burned</span>
+              <div style={{ fontSize: '1.6rem', fontWeight: 800, marginTop: '0.2rem', color: 'var(--primary-color)' }}>
+                {activity.caloriesBurned}{' '}
+                <span style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-secondary)' }}>kcal</span>
+              </div>
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1.5rem', borderTop: '1px solid var(--panel-border)', borderBottom: '1px solid var(--panel-border)', padding: '1.5rem 0' }}>
-            <div>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Duration</span>
-              <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '0.25rem' }}>
-                {activity.duration} <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-secondary)' }}>min</span>
-              </div>
-            </div>
-            <div>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Calories Burned</span>
-              <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '0.25rem', color: 'var(--primary-color)' }}>
-                {activity.caloriesBurned} <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-secondary)' }}>kcal</span>
-              </div>
-            </div>
-          </div>
+          <IntensityGauge burnRate={burnRate} />
 
           {activity.additionalMetrics && Object.keys(activity.additionalMetrics).length > 0 && (
-            <div style={{ marginTop: '1.5rem' }}>
-              <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>Advanced Metrics</h4>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div style={{ marginTop: '1.35rem' }}>
+              <h4 style={{ fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: '0.7rem' }}>
+                Advanced Metrics
+              </h4>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.65rem' }}>
                 {Object.entries(activity.additionalMetrics).map(([key, val]) => {
                   if (val === null || val === undefined || val === '') return null;
                   const formattedKey = key.replace(/([A-Z])/g, ' $1').replace(/^./, (str) => str.toUpperCase());
                   return (
-                    <div
-                      key={key}
-                      style={{
-                        flex: '1 1 calc(50% - 0.75rem)',
-                        background: 'rgba(0,0,0,0.1)',
-                        border: '1px solid var(--panel-border)',
-                        padding: '0.75rem 1rem',
-                        borderRadius: '10px',
-                      }}
-                      className="metric-box"
-                    >
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{formattedKey}</div>
-                      <div style={{ fontSize: '1.1rem', fontWeight: 700, marginTop: '0.2rem', color: 'var(--text-primary)' }}>{String(val)}</div>
+                    <div key={key} className="metric-box">
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{formattedKey}</div>
+                      <div style={{ fontSize: '1.05rem', fontWeight: 700, marginTop: '0.2rem', color: 'var(--text-primary)' }}>
+                        {String(val)}
+                      </div>
                     </div>
                   );
                 })}

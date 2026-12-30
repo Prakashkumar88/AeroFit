@@ -16,6 +16,8 @@ import ProfilePage from "./components/ProfilePage";
 import Navbar from "./components/Navbar";
 import SettingsPanel from "./components/SettingsPanel";
 import DashboardStats from "./components/DashboardStats";
+import WorkoutAnalytics from "./components/WorkoutAnalytics";
+import LandingPage from "./components/LandingPage";
 
 const ProtectedRoute = ({ isAuthenticated, children }) => {
   if (!isAuthenticated) {
@@ -32,6 +34,8 @@ const DashboardPage = ({
   onActivityAdded,
   user,
 }) => {
+  const [selectedType, setSelectedType] = useState("ALL");
+
   const getGreeting = () => {
     const hr = new Date().getHours();
     if (hr < 12) return "Good morning";
@@ -47,41 +51,80 @@ const DashboardPage = ({
     return "Athlete";
   };
 
+  const todayLabel = new Date().toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+
   return (
     <div className="main-content animate-fade">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', marginBottom: '0.5rem' }}>
-        <h1 style={{ fontSize: '2rem', fontWeight: 800 }}>
-          {getGreeting()}, <span style={{ color: 'var(--primary-color)' }}>{getUserName()}</span>!
-        </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Here is your fitness dashboard. Track your daily activities and view AI insights.
-        </p>
-      </div>
+      <section className="hero-greeting-bar glass-panel" aria-label="Athlete welcome overview">
+        <div style={{ position: "relative", zIndex: 1 }}>
+          <span className="hero-kicker">
+            <span>{todayLabel}</span>
+            <span>·</span>
+            <span>Training Hub</span>
+          </span>
+          <h1 className="hero-title">
+            {getGreeting()}, <span style={{ color: "var(--primary-color)" }}>{getUserName()}</span>
+          </h1>
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.94rem", marginTop: "0.3rem" }}>
+            Log sessions, monitor output velocity, and inspect asynchronous Gemini coaching feedback.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={onRetry}
+          disabled={loading}
+          style={{ position: "relative", zIndex: 1, padding: "0.55rem 1rem", fontSize: "0.84rem" }}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10" />
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+          </svg>
+          <span>{loading ? "Syncing..." : "Refresh History"}</span>
+        </button>
+      </section>
 
       <div className="dashboard-grid">
-        <div>
+        <div className="dashboard-sidebar">
           <ActivityForm onActivityAdded={onActivityAdded} />
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+        <div className="dashboard-main-col">
           <DashboardStats activities={activities} />
 
+          <WorkoutAnalytics
+            activities={activities}
+            selectedType={selectedType}
+            onSelectType={setSelectedType}
+          />
+
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="9" y1="18" x2="15" y2="18"></line>
-                <line x1="10" y1="14" x2="14" y2="14"></line>
-                <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
-                <path d="M2 17l10 5 10-5"></path>
-                <path d="M2 12l10 5 10-5"></path>
-              </svg>
-              Workout History
-            </h3>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.85rem", flexWrap: "wrap", gap: "0.5rem" }}>
+              <h3 style={{ fontSize: "1.15rem", fontWeight: 800, display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--primary-color)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                  <path d="M2 17l10 5 10-5" />
+                  <path d="M2 12l10 5 10-5" />
+                </svg>
+                Workout History
+              </h3>
+              <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                Click any session card to inspect AI insights
+              </span>
+            </div>
+
             <ActivityList
               activities={activities}
               loading={loading}
               error={error}
               onRetry={onRetry}
+              selectedType={selectedType}
+              onSelectType={setSelectedType}
             />
           </div>
         </div>
@@ -143,45 +186,11 @@ function App() {
 
   if (!token) {
     return (
-      <div className="login-backdrop">
-        <div className="login-card glass-panel animate-fade">
-          <div style={{ display: 'inline-flex', padding: '0.85rem', borderRadius: '16px', background: 'rgba(16, 185, 129, 0.1)', color: 'var(--primary-color)', marginBottom: '0.5rem' }}>
-            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-            </svg>
-          </div>
-
-          <h1 style={{ fontSize: '2.25rem', fontWeight: 800, letterSpacing: '-0.02em' }}>AeroFit</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: '1.5' }}>
-            Your intelligent workout tracker &amp; Gemini AI fitness coach. Track metrics, calories burned, and receive actionable recovery advice.
-          </p>
-
-          {sessionExpired && (
-            <div className="alert-banner warning" role="alert">
-              <span>Your session expired or was rejected by the server. Please sign in again.</span>
-            </div>
-          )}
-
-          {authError && (
-            <div className="alert-banner error" role="alert">
-              <span>Authentication error: {String(authError)}</span>
-            </div>
-          )}
-
-          <button
-            type="button"
-            className="btn-primary"
-            style={{ width: '100%', fontSize: '1rem', padding: '0.9rem 1.5rem', marginTop: '0.5rem' }}
-            onClick={() => logIn()}
-          >
-            Login / Sign Up with Keycloak
-          </button>
-
-          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
-            Secured by OAuth 2.0 + OIDC PKCE Identity Provider
-          </p>
-        </div>
-      </div>
+      <LandingPage
+        onLogin={() => logIn()}
+        sessionExpired={sessionExpired}
+        authError={authError}
+      />
     );
   }
 

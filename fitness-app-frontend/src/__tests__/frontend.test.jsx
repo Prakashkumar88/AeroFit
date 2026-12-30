@@ -19,6 +19,8 @@ import ActivityList from '../components/ActivityList.jsx';
 import Navbar from '../components/Navbar.jsx';
 import { ProfileView } from '../components/ProfilePage.jsx';
 import { ActivityDetailView } from '../components/ActivityDetail.jsx';
+import LandingPage from '../components/LandingPage.jsx';
+import WorkoutAnalytics from '../components/WorkoutAnalytics.jsx';
 
 const createTestStore = (preloadedAuth) =>
   configureStore({
@@ -314,4 +316,37 @@ test('ActivityDetailView renders PENDING, FAILED with Retry, and COMPLETED struc
   assert.match(legacyCompletedHtml, /AI Ready/);
   assert.match(legacyCompletedHtml, /Legacy recommendation generated before status tracking\./);
   assert.doesNotMatch(legacyCompletedHtml, /AI Analysis Pending/);
+});
+
+test('LandingPage renders Keycloak PKCE CTA, sessionExpired banner, and auth error alert', () => {
+  const html = renderToStaticMarkup(
+    <LandingPage
+      onLogin={() => {}}
+      sessionExpired={true}
+      authError="Access denied"
+    />
+  );
+  assert.match(html, /Login \/ Sign Up with Keycloak/);
+  assert.match(html, /Your session expired/);
+  assert.match(html, /Authentication error: Access denied/);
+});
+
+test('WorkoutAnalytics renders real session trends and modality mix without fabricating empty charts', () => {
+  const emptyHtml = renderToStaticMarkup(<WorkoutAnalytics activities={[]} />);
+  assert.equal(emptyHtml, '');
+
+  const populatedHtml = renderToStaticMarkup(
+    <WorkoutAnalytics
+      activities={[
+        { id: 'a1', type: 'RUNNING', duration: 40, caloriesBurned: 420, createdAt: '2026-12-29T10:00:00Z' },
+        { id: 'a2', type: 'CYCLING', duration: 50, caloriesBurned: 500, createdAt: '2026-12-28T10:00:00Z' },
+      ]}
+    />
+  );
+  assert.match(populatedHtml, /Recent Energy Output/);
+  assert.match(populatedHtml, /Training Mix/);
+  assert.match(populatedHtml, /Running/);
+  assert.match(populatedHtml, /Cycling/);
+  assert.match(populatedHtml, /420/);
+  assert.match(populatedHtml, /500/);
 });

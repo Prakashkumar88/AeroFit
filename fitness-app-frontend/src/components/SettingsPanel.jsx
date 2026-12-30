@@ -53,77 +53,71 @@ const SettingsPanel = ({ isOpen, onClose }) => {
         aria-hidden={!isOpen}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--panel-border)', paddingBottom: '1rem' }}>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Customizer</h2>
+          <div>
+            <h2 style={{ fontSize: '1.2rem', fontWeight: 800 }}>Theme Customizer</h2>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Personalize telemetry appearance</span>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close appearance settings"
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '0.25rem',
-              borderRadius: '6px'
-            }}
+            className="btn-secondary"
+            style={{ padding: '0.35rem', borderRadius: '8px' }}
           >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
         </div>
 
         <div className="form-group">
-          <span className="form-label">Theme Mode</span>
+          <span className="form-label">Surface Mode</span>
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
             <button
               type="button"
               onClick={() => setTheme('dark')}
               aria-pressed={theme === 'dark'}
-              className={`btn-secondary ${theme === 'dark' ? 'active' : ''}`}
+              className="btn-secondary"
               style={{
                 flex: 1,
                 padding: '0.6rem',
-                fontSize: '0.85rem',
-                background: theme === 'dark' ? 'var(--primary-color)' : 'transparent',
+                fontSize: '0.84rem',
+                background: theme === 'dark' ? 'var(--primary-color)' : 'var(--surface-subtle)',
                 color: theme === 'dark' ? '#fff' : 'var(--text-primary)',
-                borderColor: theme === 'dark' ? 'var(--primary-color)' : 'var(--panel-border)'
+                borderColor: theme === 'dark' ? 'var(--primary-color)' : 'var(--panel-border)',
               }}
             >
-              Dark Mode
+              Carbon Dark
             </button>
             <button
               type="button"
               onClick={() => setTheme('light')}
               aria-pressed={theme === 'light'}
-              className={`btn-secondary ${theme === 'light' ? 'active' : ''}`}
+              className="btn-secondary"
               style={{
                 flex: 1,
                 padding: '0.6rem',
-                fontSize: '0.85rem',
-                background: theme === 'light' ? 'var(--primary-color)' : 'transparent',
+                fontSize: '0.84rem',
+                background: theme === 'light' ? 'var(--primary-color)' : 'var(--surface-subtle)',
                 color: theme === 'light' ? '#fff' : 'var(--text-primary)',
-                borderColor: theme === 'light' ? 'var(--primary-color)' : 'var(--panel-border)'
+                borderColor: theme === 'light' ? 'var(--primary-color)' : 'var(--panel-border)',
               }}
             >
-              Light Mode
+              Kinetic Light
             </button>
           </div>
         </div>
 
         <div className="form-group">
-          <span className="form-label">Theme Accent</span>
+          <span className="form-label">Accent Color</span>
           <div className="accent-picker">
             {[
               { id: 'emerald', label: 'Emerald', color: '#10b981' },
               { id: 'violet', label: 'Violet', color: '#8b5cf6' },
               { id: 'solar', label: 'Solar', color: '#f59e0b' },
-              { id: 'crimson', label: 'Crimson', color: '#ef4444' }
-            ].map(item => (
+              { id: 'crimson', label: 'Crimson', color: '#ef4444' },
+            ].map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -139,14 +133,14 @@ const SettingsPanel = ({ isOpen, onClose }) => {
         </div>
 
         <div className="form-group">
-          <span className="form-label">Typography (Fonts)</span>
+          <span className="form-label">Typography</span>
           <div className="font-selector-grid">
             {[
               { id: 'outfit', label: 'Outfit' },
               { id: 'inter', label: 'Inter' },
               { id: 'playfair', label: 'Playfair' },
-              { id: 'space', label: 'Space G.' }
-            ].map(item => (
+              { id: 'space', label: 'Space G.' },
+            ].map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -161,13 +155,13 @@ const SettingsPanel = ({ isOpen, onClose }) => {
         </div>
 
         <div className="form-group">
-          <span className="form-label">Animations</span>
+          <span className="form-label">Motion Profile</span>
           <div className="animation-toggles">
             {[
               { id: 'none', label: 'None' },
               { id: 'subtle', label: 'Subtle' },
-              { id: 'expressive', label: 'Expressive' }
-            ].map(item => (
+              { id: 'expressive', label: 'Expressive' },
+            ].map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -181,9 +175,9 @@ const SettingsPanel = ({ isOpen, onClose }) => {
           </div>
         </div>
 
-        <div style={{ marginTop: 'auto', background: 'rgba(0,0,0,0.15)', border: '1px solid var(--panel-border)', padding: '1rem', borderRadius: '10px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-          <p style={{ marginBottom: '0.5rem', fontWeight: 600, color: 'var(--text-secondary)' }}>AeroFit Customizer</p>
-          <p>Theme preferences are stored locally in your browser without affecting authentication state.</p>
+        <div style={{ marginTop: 'auto', background: 'var(--surface-subtle)', border: '1px solid var(--panel-border)', padding: '1rem', borderRadius: '12px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          <p style={{ marginBottom: '0.35rem', fontWeight: 700, color: 'var(--text-secondary)' }}>AeroFit Customizer</p>
+          <p>Preferences save locally in your browser without modifying session tokens.</p>
         </div>
       </aside>
     </>

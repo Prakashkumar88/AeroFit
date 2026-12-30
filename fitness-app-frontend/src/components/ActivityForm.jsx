@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
 import { addActivity, extractApiErrorMessage } from '../services/api';
+import { ACTIVITY_TYPES } from '../utils/activityMeta.js';
+import ActivityIcon from './ActivityIcon.jsx';
+
+const QUICK_MODALITY_PILLS = ACTIVITY_TYPES.slice(0, 6);
+const DURATION_PRESETS = [20, 30, 45, 60];
 
 const ActivityForm = ({ onActivityAdded }) => {
   const [type, setType] = useState('RUNNING');
@@ -12,10 +17,15 @@ const ActivityForm = ({ onActivityAdded }) => {
   const [feedbackBanner, setFeedbackBanner] = useState(null);
 
   const handleMetricChange = (key, value) => {
-    setMetrics(prev => ({
+    setMetrics((prev) => ({
       ...prev,
-      [key]: value
+      [key]: value,
     }));
+  };
+
+  const selectActivityType = (nextType) => {
+    setType(nextType);
+    setMetrics({});
   };
 
   const validateInputs = () => {
@@ -30,6 +40,13 @@ const ActivityForm = ({ onActivityAdded }) => {
     }
     return '';
   };
+
+  const parsedDur = Number(duration);
+  const parsedCal = Number(caloriesBurned);
+  const liveBurnRate =
+    parsedDur > 0 && caloriesBurned !== '' && parsedCal >= 0
+      ? (parsedCal / parsedDur).toFixed(1)
+      : null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -53,7 +70,7 @@ const ActivityForm = ({ onActivityAdded }) => {
         duration: parseInt(duration, 10),
         caloriesBurned: parseInt(caloriesBurned, 10),
         startTime: new Date().toISOString(),
-        additionalMetrics: cleanedMetrics
+        additionalMetrics: cleanedMetrics,
       };
 
       const response = await addActivity(payload);
@@ -71,12 +88,12 @@ const ActivityForm = ({ onActivityAdded }) => {
       if (created?.aiProcessingStatus === 'QUEUE_FAILED') {
         setFeedbackBanner({
           variant: 'warning',
-          text: 'Workout saved, but AI Coach queuing failed. Open the workout card to retry AI analysis.'
+          text: 'Workout saved, but AI Coach queuing failed. Open the workout card to retry AI analysis.',
         });
       } else {
         setFeedbackBanner({
           variant: 'success',
-          text: 'Workout logged! AI Coach analysis is pending.'
+          text: 'Workout logged! AI Coach analysis is pending.',
         });
       }
     } catch (error) {
@@ -259,13 +276,20 @@ const ActivityForm = ({ onActivityAdded }) => {
 
   return (
     <section className="activity-form-panel glass-panel animate-slide-up" aria-labelledby="track-activity-heading">
-      <h2 id="track-activity-heading" style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary-color)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 20h9"></path>
-          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-        </svg>
-        Track Activity
-      </h2>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.1rem' }}>
+        <h2 id="track-activity-heading" style={{ fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span className="stat-icon-badge" style={{ width: '30px', height: '30px' }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+            </svg>
+          </span>
+          Track Activity
+        </h2>
+        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          Kafka Async
+        </span>
+      </div>
 
       {errorMessage && (
         <div className="alert-banner error" role="alert" style={{ marginBottom: '1rem' }}>
@@ -281,26 +305,36 @@ const ActivityForm = ({ onActivityAdded }) => {
 
       <form onSubmit={handleSubmit} noValidate>
         <div className="form-group">
-          <label className="form-label" htmlFor="activity-type">Activity Type</label>
+          <span className="form-label">Quick Modality</span>
+          <div className="modality-pill-grid" role="group" aria-label="Quick workout type selection">
+            {QUICK_MODALITY_PILLS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectActivityType(item.id)}
+                className={`modality-pill ${type === item.id ? 'active' : ''}`}
+                aria-pressed={type === item.id}
+              >
+                <ActivityIcon type={item.id} size={15} />
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <label className="form-label" htmlFor="activity-type" style={{ marginTop: '0.25rem' }}>
+            Activity Type
+          </label>
           <select
             id="activity-type"
             className="form-select"
             value={type}
-            onChange={(e) => {
-              setType(e.target.value);
-              setMetrics({});
-            }}
+            onChange={(e) => selectActivityType(e.target.value)}
           >
-            <option value="RUNNING">Running</option>
-            <option value="WALKING">Walking</option>
-            <option value="CYCLING">Cycling</option>
-            <option value="SWIMMING">Swimming</option>
-            <option value="WEIGHT_TRAINING">Weight Training</option>
-            <option value="YOGA">Yoga</option>
-            <option value="HIIT">HIIT</option>
-            <option value="CARDIO">Cardio</option>
-            <option value="STRETCHING">Stretching</option>
-            <option value="OTHER">Other</option>
+            {ACTIVITY_TYPES.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -317,6 +351,18 @@ const ActivityForm = ({ onActivityAdded }) => {
             onChange={(e) => setDuration(e.target.value)}
             placeholder="e.g. 45"
           />
+          <div className="preset-chip-row" aria-label="Duration quick presets">
+            {DURATION_PRESETS.map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                className={`preset-chip ${String(duration) === String(mins) ? 'active' : ''}`}
+                onClick={() => setDuration(String(mins))}
+              >
+                {mins}m
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="form-group">
@@ -334,7 +380,14 @@ const ActivityForm = ({ onActivityAdded }) => {
           />
         </div>
 
-        <div style={{ marginTop: '1rem', marginBottom: '1rem' }}>
+        <div className="intensity-preview-strip">
+          <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Estimated Burn Rate</span>
+          <span style={{ color: liveBurnRate ? 'var(--primary-color)' : 'var(--text-muted)', fontWeight: 700 }}>
+            {liveBurnRate ? `${liveBurnRate} kcal/min` : 'Enter duration & calories'}
+          </span>
+        </div>
+
+        <div style={{ marginBottom: '1rem' }}>
           <button
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}
@@ -344,18 +397,19 @@ const ActivityForm = ({ onActivityAdded }) => {
               background: 'transparent',
               border: 'none',
               color: 'var(--text-secondary)',
-              fontSize: '0.85rem',
-              fontWeight: 600,
+              fontSize: '0.84rem',
+              fontWeight: 700,
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '0.25rem',
-              padding: '0.25rem 0'
+              gap: '0.35rem',
+              padding: '0.25rem 0',
+              fontFamily: 'inherit',
             }}
           >
             <svg
-              width="16"
-              height="16"
+              width="15"
+              height="15"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -363,27 +417,20 @@ const ActivityForm = ({ onActivityAdded }) => {
               aria-hidden="true"
               style={{
                 transform: showAdvanced ? 'rotate(90deg)' : 'rotate(0deg)',
-                transition: 'transform var(--transition-duration) var(--transition-easing)'
+                transition: 'transform var(--transition-duration) var(--transition-easing)',
               }}
             >
-              <polyline points="9 18 15 12 9 6"></polyline>
+              <polyline points="9 18 15 12 9 6" />
             </svg>
-            Advanced Metrics
+            Advanced Metrics (Optional)
           </button>
 
           <div id="advanced-metrics-panel" className={`metrics-collapsible ${showAdvanced ? 'open' : ''}`}>
-            <div className="metrics-input-grid">
-              {renderMetricFields()}
-            </div>
+            <div className="metrics-input-grid">{renderMetricFields()}</div>
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="btn-primary"
-          style={{ width: '100%', marginTop: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
-        >
+        <button type="submit" disabled={submitting} className="btn-primary" style={{ width: '100%' }}>
           {submitting ? (
             <>
               <span className="spinner-inline" aria-hidden="true" />
