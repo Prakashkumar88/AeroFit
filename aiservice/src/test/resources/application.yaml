@@ -1,0 +1,40 @@
+spring:
+  cloud:
+    config:
+      enabled: false
+  mongodb:
+    uri: mongodb://localhost:27017/aiRecommendationsTest
+    database: aiRecommendationsTest
+  data:
+    mongodb:
+      auto-index-creation: false
+  kafka:
+    bootstrap-servers: localhost:9092
+    listener:
+      auto-startup: false
+kafka:
+  topic:
+    name: activity-events
+gemini:
+  api:
+    base-url: http://localhost:9999/v1beta
+    model: gemini-3-flash-preview
+    url:
+    key: test-gemini-key
+    connect-timeout-ms: 1000
+    timeout-seconds: 5
+    temperature: 0.4
+    max-output-tokens: 1024
+eureka:
+  client:
+    enabled: false
+app:
+  kafka:
+    retry:
+      interval-ms: 10
+      max-attempts: 2
+  security:
+    jwt:
+      issuer-uri: http://localhost:8181/realms/fitness-app
+      allowed-audiences: oauth2-pkce-client
+      allowed-azp: oauth2-pkce-client
