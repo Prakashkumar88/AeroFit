@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.test-bundle-*
+.env
+.env.*
+!.env.example
+.idea/
+*.md
+*.log
+.DS_Store
