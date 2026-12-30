@@ -133,12 +133,17 @@ Production uses [docker-compose.yml](docker-compose.yml) + [docker-compose.prod.
 ### Production Startup
 
 ```bash
-# Ensure .env contains real APP_DOMAIN, AUTH_DOMAIN, DB URIs, INTERNAL_SERVICE_SECRET, GEMINI_KEY, KEYCLOAK_ADMIN_PASSWORD
-docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env config -q
+# 1. Initialize/align Neon PostgreSQL schema once before `ddl-auto=validate`:
+psql "$USER_DB_URL" -f deploy/postgres/neon-prod-schema.sql
+
+# 2. Validate .env values, render Keycloak prod realm, and verify Compose YAML:
+./deploy/preflight-prod.sh
+
+# 3. Build and start the full HTTPS stack (with Caddy TLS):
 docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env up -d --build --wait
 ```
 
-Also update Keycloak client `oauth2-pkce-client` redirect/web origin URIs for `https://${APP_DOMAIN}/*` (either in [fitness-app-realm.json](keycloak/fitness-app-realm.json) before first import or via SSH-tunneled Keycloak Admin).
+`./deploy/preflight-prod.sh` runs [render-prod-realm.sh](deploy/keycloak/render-prod-realm.sh) to generate the `https://${APP_DOMAIN}` realm import automatically from [fitness-app-realm.prod.template.json](deploy/keycloak/fitness-app-realm.prod.template.json).
 
 ---
 
