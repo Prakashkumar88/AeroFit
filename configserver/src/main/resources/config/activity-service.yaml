@@ -1,0 +1,109 @@
+spring:
+  mongodb:
+    uri: ${ACTIVITY_MONGODB_URI}
+    database: ${ACTIVITY_MONGODB_DB:fitnessMicroDB}
+  data:
+    mongodb:
+      auto-index-creation: ${ACTIVITY_MONGO_AUTO_INDEX:true}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: ${KAFKA_PRODUCER_ACKS:all}
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+        max.block.ms: ${KAFKA_PRODUCER_MAX_BLOCK_MS:3000}
+        request.timeout.ms: ${KAFKA_PRODUCER_REQUEST_TIMEOUT_MS:5000}
+        delivery.timeout.ms: ${KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS:10000}
+
+  cloud:
+    loadbalancer:
+      cache:
+        ttl: 5s
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8181/realms/fitness-app/protocol/openid-connect/certs}
+
+app:
+  cloud:
+    loadbalancer:
+      cache:
+        ttl: 5s
+
+  security:
+    internal-token: ${INTERNAL_SERVICE_SECRET:}
+    jwt:
+      issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8181/realms/fitness-app}
+      allowed-audiences: ${KEYCLOAK_ALLOWED_AUDIENCES:oauth2-pkce-client}
+      allowed-azp: ${KEYCLOAK_CLIENT_ID:oauth2-pkce-client}
+
+kafka:
+  topic:
+    name: ${KAFKA_ACTIVITY_TOPIC:activity-events}
+
+eureka:
+  client:
+    registry-fetch-interval-seconds: ${EUREKA_FETCH_INTERVAL_SECONDS:5}
+    service-url:
+      defaultZone: ${EUREKA_URI:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: ${EUREKA_PREFER_IP:true}
+    lease-renewal-interval-in-seconds: ${EUREKA_LEASE_RENEWAL_SECONDS:10}
+    lease-expiration-duration-in-seconds: ${EUREKA_LEASE_EXPIRATION_SECONDS:30}
+
+server:
+  port: ${ACTIVITY_SERVICE_PORT:8082}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+  cloud:
+    loadbalancer:
+      cache:
+        ttl: 5s
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URI}
+  instance:
+    prefer-ip-address: true
+
+app:
+  cloud:
+    loadbalancer:
+      cache:
+        ttl: 5s
+
+  security:
+    internal-token: ${INTERNAL_SERVICE_SECRET}
+    jwt:
+      issuer-uri: ${KEYCLOAK_ISSUER_URI}
+      allowed-audiences: ${KEYCLOAK_ALLOWED_AUDIENCES:oauth2-pkce-client}
+      allowed-azp: ${KEYCLOAK_CLIENT_ID:oauth2-pkce-client}
