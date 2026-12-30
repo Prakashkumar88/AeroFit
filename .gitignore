@@ -1,0 +1,25 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+fitness-app-frontend/.env
+fitness-app-frontend/.env.*
+!fitness-app-frontend/.env.example
+keycloak/prod-import/
+
+# Build & Dependencies
+target/
+**/target/
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+out/
+
+# IDE & OS
+.idea/
+**/.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log

@@ -1,0 +1,15 @@
+# Shared root ignore patterns
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+keycloak/prod-import
+.idea
+.vscode
+*.md
+*.log
+**/target
+**/node_modules
+**/dist
+.DS_Store
